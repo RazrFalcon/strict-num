@@ -12,8 +12,8 @@ Includes:
 - [`NormalizedF32`]
 - [`NormalizedF64`]
 
-Unlike [`f32`] and [`f64`], all these types implement [`Eq`], [`Ord`] and
-[`Hash`], since it's guaranteed that they all are finite.
+Unlike [`f32`] and [`f64`], all these types implement [`Eq`], [`Ord`].
+NonZeroPositive, Positive, and Normalized implement [`Hash`](core::hash::Hash), since it's guaranteed that equality implies hash equality.
 
 # Features
 - `approx-eq` implements the `ApproxEq` and `ApproxEqUlps` traits for floating
@@ -167,13 +167,6 @@ impl PartialOrd for FiniteF32 {
     }
 }
 
-impl core::hash::Hash for FiniteF32 {
-    #[inline]
-    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
-        self.0.to_bits().hash(state);
-    }
-}
-
 impl PartialEq<f32> for FiniteF32 {
     #[inline]
     fn eq(&self, other: &f32) -> bool {
@@ -250,13 +243,6 @@ impl PartialOrd for FiniteF64 {
     }
 }
 
-impl core::hash::Hash for FiniteF64 {
-    #[inline]
-    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
-        self.0.to_bits().hash(state);
-    }
-}
-
 impl PartialEq<f64> for FiniteF64 {
     #[inline]
     fn eq(&self, other: &f64) -> bool {
@@ -268,7 +254,7 @@ impl_display!(FiniteF64);
 impl_approx_64!(FiniteF64);
 
 /// An immutable, finite [`f32`] that is known to be >= 0.
-#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Default, Debug)]
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Default, Debug)]
 #[repr(transparent)]
 pub struct PositiveF32(FiniteF32);
 
@@ -278,11 +264,11 @@ impl PositiveF32 {
 
     /// Creates a new [`PositiveF32`] if the given value is >= 0.
     ///
-    /// Returns [`None`] for negative, `NaN` and infinity.
+    /// Returns [`None`] for negative, negative 0, `NaN` and infinity.
     #[inline]
     pub fn new(n: f32) -> Option<Self> {
-        if n.is_finite() && n >= 0.0 {
-            Some(PositiveF32(FiniteF32(n)))
+        if n.is_sign_positive() {
+            FiniteF32::new(n).map(Self)
         } else {
             None
         }
@@ -318,11 +304,18 @@ impl PartialEq<f32> for PositiveF32 {
     }
 }
 
+impl core::hash::Hash for PositiveF32 {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        // We can impl Hash here, since there are no values of Self where hash(a) != hash(b) and a == b.
+        core::hash::Hasher::write_u32(state, self.get().to_bits());
+    }
+}
+
 impl_display!(PositiveF32);
 impl_approx_32!(PositiveF32);
 
 /// An immutable, finite [`f64`] that is known to be >= 0.
-#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Default, Debug)]
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Default, Debug)]
 #[repr(transparent)]
 pub struct PositiveF64(FiniteF64);
 
@@ -335,8 +328,8 @@ impl PositiveF64 {
     /// Returns [`None`] for negative, `NaN` and infinity.
     #[inline]
     pub fn new(n: f64) -> Option<Self> {
-        if n.is_finite() && n >= 0.0 {
-            Some(PositiveF64(FiniteF64(n)))
+        if n.is_sign_positive() {
+            FiniteF64::new(n).map(Self)
         } else {
             None
         }
@@ -372,13 +365,20 @@ impl PartialEq<f64> for PositiveF64 {
     }
 }
 
+impl core::hash::Hash for PositiveF64 {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        // We can impl Hash here, since there are no values of Self where hash(a) != hash(b) and a == b.
+        core::hash::Hasher::write_u64(state, self.get().to_bits());
+    }
+}
+
 impl_display!(PositiveF64);
 impl_approx_64!(PositiveF64);
 
 /// An immutable, finite [`f32`] that is known to be > 0.
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
 #[repr(transparent)]
-pub struct NonZeroPositiveF32(FiniteF32);
+pub struct NonZeroPositiveF32(PositiveF32);
 
 impl NonZeroPositiveF32 {
     /// Creates a new [`NonZeroPositiveF32`] if the given value is > 0.
@@ -387,7 +387,8 @@ impl NonZeroPositiveF32 {
     #[inline]
     pub fn new(n: f32) -> Option<Self> {
         if n.is_finite() && n > 0.0 {
-            Some(NonZeroPositiveF32(FiniteF32(n)))
+            // Safety - we just checked!
+            Some(unsafe { Self::new_unchecked(n) })
         } else {
             None
         }
@@ -400,7 +401,7 @@ impl NonZeroPositiveF32 {
     /// `n` must be finite and > 0.
     #[inline]
     pub const unsafe fn new_unchecked(n: f32) -> Self {
-        NonZeroPositiveF32(FiniteF32(n))
+        NonZeroPositiveF32(PositiveF32(FiniteF32(n)))
     }
 
     /// Returns the value as a primitive type.
@@ -412,7 +413,7 @@ impl NonZeroPositiveF32 {
     /// Returns the value as a [`FiniteF32`].
     #[inline]
     pub const fn get_finite(&self) -> FiniteF32 {
-        self.0
+        self.0 .0
     }
 }
 
@@ -429,7 +430,7 @@ impl_approx_32!(NonZeroPositiveF32);
 /// An immutable, finite [`f64`] that is known to be > 0.
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
 #[repr(transparent)]
-pub struct NonZeroPositiveF64(FiniteF64);
+pub struct NonZeroPositiveF64(PositiveF64);
 
 impl NonZeroPositiveF64 {
     /// Creates a new [`NonZeroPositiveF64`] if the given value is > 0.
@@ -438,7 +439,8 @@ impl NonZeroPositiveF64 {
     #[inline]
     pub fn new(n: f64) -> Option<Self> {
         if n.is_finite() && n > 0.0 {
-            Some(NonZeroPositiveF64(FiniteF64(n)))
+            // Safety - we just checked!
+            Some(unsafe { Self::new_unchecked(n) })
         } else {
             None
         }
@@ -451,7 +453,7 @@ impl NonZeroPositiveF64 {
     /// `n` must be finite and > 0.
     #[inline]
     pub const unsafe fn new_unchecked(n: f64) -> Self {
-        NonZeroPositiveF64(FiniteF64(n))
+        NonZeroPositiveF64(PositiveF64(FiniteF64(n)))
     }
 
     /// Returns the value as a primitive type.
@@ -463,7 +465,7 @@ impl NonZeroPositiveF64 {
     /// Returns the value as a [`FiniteF64`].
     #[inline]
     pub const fn get_finite(&self) -> FiniteF64 {
-        self.0
+        self.0 .0
     }
 }
 
@@ -480,19 +482,19 @@ impl_approx_64!(NonZeroPositiveF64);
 /// An immutable, finite [`f32`] in a 0..=1 range.
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
 #[repr(transparent)]
-pub struct NormalizedF32(FiniteF32);
+pub struct NormalizedF32(PositiveF32);
 
 impl NormalizedF32 {
     /// A [`NormalizedF32`] value initialized with zero.
-    pub const ZERO: Self = NormalizedF32(FiniteF32(0.0));
+    pub const ZERO: Self = NormalizedF32(PositiveF32(FiniteF32(0.0)));
     /// A [`NormalizedF32`] value initialized with one.
-    pub const ONE: Self = NormalizedF32(FiniteF32(1.0));
+    pub const ONE: Self = NormalizedF32(PositiveF32(FiniteF32(1.0)));
 
     /// Creates a [`NormalizedF32`] if the given value is in a 0..=1 range.
     #[inline]
     pub fn new(n: f32) -> Option<Self> {
-        if n.is_finite() && (0.0..=1.0).contains(&n) {
-            Some(NormalizedF32(FiniteF32(n)))
+        if n <= 1.0 {
+            PositiveF32::new(n).map(Self)
         } else {
             None
         }
@@ -505,7 +507,7 @@ impl NormalizedF32 {
     /// `n` must be in 0..=1 range.
     #[inline]
     pub const unsafe fn new_unchecked(n: f32) -> Self {
-        NormalizedF32(FiniteF32(n))
+        NormalizedF32(PositiveF32(FiniteF32(n)))
     }
 
     /// Creates a [`NormalizedF32`] clamping the given value to a 0..=1 range.
@@ -514,7 +516,8 @@ impl NormalizedF32 {
     #[inline]
     pub fn new_clamped(n: f32) -> Self {
         if n.is_finite() {
-            NormalizedF32(FiniteF32(clamp_f32(0.0, n, 1.0)))
+            // Safety - clamp insures the range.
+            unsafe { Self::new_unchecked(clamp_f32(0.0, n, 1.0)) }
         } else {
             Self::ZERO
         }
@@ -523,13 +526,15 @@ impl NormalizedF32 {
     /// Creates a [`NormalizedF32`] by dividing the given value by 255.
     #[inline]
     pub fn new_u8(n: u8) -> Self {
-        NormalizedF32(FiniteF32(f32::from(n) / 255.0))
+        // Safety - entire range of possible results falls into 0..=1
+        unsafe { Self::new_unchecked(f32::from(n) / 255.0) }
     }
 
     /// Creates a [`NormalizedF64`] by dividing the given value by 65535.
     #[inline]
     pub fn new_u16(n: u16) -> Self {
-        NormalizedF32(FiniteF32(f32::from(n) / 65535.0))
+        // Safety - entire range of possible results falls into 0..=1
+        unsafe { Self::new_unchecked(f32::from(n) / 65535.0) }
     }
 
     /// Returns the value as a primitive type.
@@ -541,19 +546,19 @@ impl NormalizedF32 {
     /// Returns the value as a [`FiniteF32`].
     #[inline]
     pub const fn get_finite(&self) -> FiniteF32 {
-        self.0
+        self.0 .0
     }
 
     /// Returns the value as a [`u8`].
     #[inline]
     pub fn to_u8(&self) -> u8 {
-        ((self.0).0 * 255.0 + 0.5) as u8
+        (self.get() * 255.0 + 0.5) as u8
     }
 
     /// Returns the value as a [`u16`].
     #[inline]
     pub fn to_u16(&self) -> u16 {
-        ((self.0).0 * 65535.0 + 0.5) as u16
+        (self.get() * 65535.0 + 0.5) as u16
     }
 }
 
@@ -562,7 +567,8 @@ impl core::ops::Mul<NormalizedF32> for NormalizedF32 {
 
     #[inline]
     fn mul(self, rhs: Self) -> Self::Output {
-        Self::new_clamped((self.0).0 * (rhs.0).0)
+        // Safety - all possible results are in 0..=1
+        unsafe { Self::new_unchecked(self.get() * rhs.get()) }
     }
 }
 
@@ -579,19 +585,19 @@ impl_approx_32!(NormalizedF32);
 /// An immutable, finite [`f64`] in a 0..=1 range.
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
 #[repr(transparent)]
-pub struct NormalizedF64(FiniteF64);
+pub struct NormalizedF64(PositiveF64);
 
 impl NormalizedF64 {
     /// A [`NormalizedF64`] value initialized with zero.
-    pub const ZERO: Self = NormalizedF64(FiniteF64(0.0));
+    pub const ZERO: Self = NormalizedF64(PositiveF64(FiniteF64(0.0)));
     /// A [`NormalizedF64`] value initialized with one.
-    pub const ONE: Self = NormalizedF64(FiniteF64(1.0));
+    pub const ONE: Self = NormalizedF64(PositiveF64(FiniteF64(1.0)));
 
     /// Creates a [`NormalizedF64`] if the given value is in a 0..=1 range.
     #[inline]
     pub fn new(n: f64) -> Option<Self> {
-        if (0.0..=1.0).contains(&n) {
-            Some(NormalizedF64(FiniteF64(n)))
+        if n <= 1.0 {
+            PositiveF64::new(n).map(Self)
         } else {
             None
         }
@@ -604,7 +610,7 @@ impl NormalizedF64 {
     /// `n` must be in 0..=1 range.
     #[inline]
     pub const unsafe fn new_unchecked(n: f64) -> Self {
-        NormalizedF64(FiniteF64(n))
+        NormalizedF64(PositiveF64(FiniteF64(n)))
     }
 
     /// Creates a [`NormalizedF64`] clamping the given value to a 0..=1 range.
@@ -613,7 +619,8 @@ impl NormalizedF64 {
     #[inline]
     pub fn new_clamped(n: f64) -> Self {
         if n.is_finite() {
-            NormalizedF64(FiniteF64(clamp_f64(0.0, n, 1.0)))
+            // Safety - clamp ensures range.
+            unsafe { Self::new_unchecked(clamp_f64(0.0, n, 1.0)) }
         } else {
             Self::ZERO
         }
@@ -622,13 +629,15 @@ impl NormalizedF64 {
     /// Creates a [`NormalizedF64`] by dividing the given value by 255.
     #[inline]
     pub fn new_u8(n: u8) -> Self {
-        NormalizedF64(FiniteF64(f64::from(n) / 255.0))
+        // Safety - entire range of possible results falls into 0..=1
+        unsafe { Self::new_unchecked(f64::from(n) / 255.0) }
     }
 
     /// Creates a [`NormalizedF64`] by dividing the given value by 65535.
     #[inline]
     pub fn new_u16(n: u16) -> Self {
-        NormalizedF64(FiniteF64(f64::from(n) / 65535.0))
+        // Safety - entire range of possible results falls into 0..=1
+        unsafe { Self::new_unchecked(f64::from(n) / 65535.0) }
     }
 
     /// Returns the value as a primitive type.
@@ -640,19 +649,19 @@ impl NormalizedF64 {
     /// Returns the value as a [`FiniteF64`].
     #[inline]
     pub const fn get_finite(&self) -> FiniteF64 {
-        self.0
+        self.0 .0
     }
 
     /// Returns the value as a [`u8`].
     #[inline]
     pub fn to_u8(&self) -> u8 {
-        ((self.0).0 * 255.0 + 0.5) as u8
+        (self.get() * 255.0 + 0.5) as u8
     }
 
     /// Returns the value as a [`u16`].
     #[inline]
     pub fn to_u16(&self) -> u16 {
-        ((self.0).0 * 65535.0 + 0.5) as u16
+        (self.get() * 65535.0 + 0.5) as u16
     }
 }
 
@@ -661,7 +670,8 @@ impl core::ops::Mul<NormalizedF64> for NormalizedF64 {
 
     #[inline]
     fn mul(self, rhs: Self) -> Self::Output {
-        Self::new_clamped((self.0).0 * (rhs.0).0)
+        // Safety - all possible results are in 0..=1
+        unsafe { Self::new_unchecked(self.get() * rhs.get()) }
     }
 }
 
@@ -677,12 +687,24 @@ impl_approx_64!(NormalizedF64);
 
 #[inline]
 fn clamp_f32(min: f32, val: f32, max: f32) -> f32 {
-    max.min(val).max(min)
+    // if val is -0 and min is +0, `max` is allowed to return either.
+    // This explicit form normalizes it to +0.
+    if val <= min {
+        min
+    } else {
+        val.min(max)
+    }
 }
 
 #[inline]
 fn clamp_f64(min: f64, val: f64, max: f64) -> f64 {
-    max.min(val).max(min)
+    // if val is -0 and min is +0, `max` is allowed to return either.
+    // This explicit form normalizes it to +0.
+    if val <= min {
+        min
+    } else {
+        val.min(max)
+    }
 }
 
 #[cfg(test)]
@@ -699,6 +721,28 @@ mod tests {
 
     #[test]
     fn positive_f32() {
+        assert_eq!(PositiveF32::new(-1.0).map(|n| n.get()), None);
+        assert_eq!(PositiveF32::new(-0.0).map(|n| n.get()), None);
+        assert_eq!(PositiveF32::new(0.0).map(|n| n.get()), Some(0.0));
+        assert_eq!(PositiveF32::new(1.0).map(|n| n.get()), Some(1.0));
+        assert_eq!(PositiveF32::new(core::f32::NAN), None);
+        assert_eq!(PositiveF32::new(core::f32::INFINITY), None);
+        assert_eq!(PositiveF32::new(core::f32::NEG_INFINITY), None);
+    }
+
+    #[test]
+    fn positive_f64() {
+        assert_eq!(PositiveF64::new(-1.0).map(|n| n.get()), None);
+        assert_eq!(PositiveF64::new(-0.0).map(|n| n.get()), None);
+        assert_eq!(PositiveF64::new(0.0).map(|n| n.get()), Some(0.0));
+        assert_eq!(PositiveF64::new(1.0).map(|n| n.get()), Some(1.0));
+        assert_eq!(PositiveF64::new(core::f64::NAN), None);
+        assert_eq!(PositiveF64::new(core::f64::INFINITY), None);
+        assert_eq!(PositiveF64::new(core::f64::NEG_INFINITY), None);
+    }
+
+    #[test]
+    fn nonzero_positive_f32() {
         assert_eq!(NonZeroPositiveF32::new(-1.0).map(|n| n.get()), None);
         assert_eq!(NonZeroPositiveF32::new(0.0).map(|n| n.get()), None);
         assert_eq!(NonZeroPositiveF32::new(1.0).map(|n| n.get()), Some(1.0));
@@ -716,7 +760,7 @@ mod tests {
     }
 
     #[test]
-    fn positive_f64() {
+    fn nonzero_positive_f64() {
         assert_eq!(NonZeroPositiveF32::new(-1.0).map(|n| n.get()), None);
         assert_eq!(NonZeroPositiveF64::new(0.0).map(|n| n.get()), None);
         assert_eq!(NonZeroPositiveF64::new(1.0).map(|n| n.get()), Some(1.0));
@@ -740,6 +784,7 @@ mod tests {
             NormalizedF32::new(-core::f32::EPSILON).map(|n| n.get()),
             None
         );
+        assert_eq!(NormalizedF32::new(-0.0).map(|n| n.get()), None);
         assert_eq!(NormalizedF32::new(0.0).map(|n| n.get()), Some(0.0));
         assert_eq!(NormalizedF32::new(0.5).map(|n| n.get()), Some(0.5));
         assert_eq!(NormalizedF32::new(1.0).map(|n| n.get()), Some(1.0));
@@ -752,6 +797,7 @@ mod tests {
     #[test]
     fn clamped_norm_f32() {
         assert_eq!(NormalizedF32::new_clamped(-0.5).get(), 0.0);
+        assert_eq!(NormalizedF32::new_clamped(-0.0).get(), 0.0);
         assert_eq!(NormalizedF32::new_clamped(0.5).get(), 0.5);
         assert_eq!(NormalizedF32::new_clamped(1.5).get(), 1.0);
         assert_eq!(NormalizedF32::new_clamped(core::f32::NAN).get(), 0.0);
@@ -769,6 +815,7 @@ mod tests {
             NormalizedF64::new(-core::f64::EPSILON).map(|n| n.get()),
             None
         );
+        assert_eq!(NormalizedF32::new(-0.0).map(|n| n.get()), None);
         assert_eq!(NormalizedF64::new(0.0).map(|n| n.get()), Some(0.0));
         assert_eq!(NormalizedF64::new(0.5).map(|n| n.get()), Some(0.5));
         assert_eq!(NormalizedF64::new(1.0).map(|n| n.get()), Some(1.0));
@@ -781,6 +828,7 @@ mod tests {
     #[test]
     fn clamped_norm_f64() {
         assert_eq!(NormalizedF64::new_clamped(-0.5).get(), 0.0);
+        assert_eq!(NormalizedF32::new_clamped(-0.0).get(), 0.0);
         assert_eq!(NormalizedF64::new_clamped(0.5).get(), 0.5);
         assert_eq!(NormalizedF64::new_clamped(1.5).get(), 1.0);
         assert_eq!(NormalizedF64::new_clamped(core::f64::NAN).get(), 0.0);
